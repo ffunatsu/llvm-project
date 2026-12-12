@@ -287,7 +287,7 @@ Error COFFPlatform::setupJITDylib(JITDylib &JD) {
           JD, MemoryBuffer::getMemBuffer(*PerJDObj, false), std::move(*I)))
     return Err;
 
-  if (!Bootstrapping) {
+  if (!Bootstrapping && VCRuntimeBootstrap) {
     auto ImportedLibs = StaticVCRuntime
                             ? VCRuntimeBootstrap->loadStaticVCRuntime(JD)
                             : VCRuntimeBootstrap->loadDynamicVCRuntime(JD);
@@ -296,7 +296,7 @@ Error COFFPlatform::setupJITDylib(JITDylib &JD) {
     for (auto &Lib : *ImportedLibs)
       if (auto Err = LoadDynLibrary(JD, Lib))
         return Err;
-    if (StaticVCRuntime)
+    if (StaticVCRuntime && VCRuntimeBootstrap)
       if (auto Err = VCRuntimeBootstrap->initializeStaticVCRuntime(JD))
         return Err;
   }
@@ -399,6 +399,7 @@ COFFPlatform::COFFPlatform(
   Bootstrapping.store(true);
   ObjLinkingLayer.addPlugin(std::make_unique<COFFPlatformPlugin>(*this));
 
+#ifndef __MINGW32__
   // Load vc runtime
   auto VCRT =
       COFFVCRuntimeBootstrapper::Create(ES, ObjLinkingLayer, VCRuntimePath);
@@ -418,6 +419,7 @@ COFFPlatform::COFFPlatform(
 
   for (auto &Lib : *ImportedLibs)
     DylibsToPreload.insert(Lib);
+#endif
 
   PlatformJD.addGenerator(std::move(OrcRuntimeGenerator));
 
@@ -434,7 +436,7 @@ COFFPlatform::COFFPlatform(
       return;
     }
 
-  if (StaticVCRuntime)
+  if (StaticVCRuntime && VCRuntimeBootstrap)
       if (auto E2 = VCRuntimeBootstrap->initializeStaticVCRuntime(PlatformJD)) {
           Err = std::move(E2);
           return;
