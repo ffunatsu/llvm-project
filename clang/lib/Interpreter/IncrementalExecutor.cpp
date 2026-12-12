@@ -37,6 +37,11 @@
 #include "llvm/ExecutionEngine/Orc/Shared/OrcRTBridge.h"
 #include "llvm/ExecutionEngine/Orc/Shared/SimpleRemoteEPCUtils.h"
 #include "llvm/ExecutionEngine/Orc/SimpleRemoteEPC.h"
+#ifdef _WIN32
+#include "llvm/ExecutionEngine/Orc/COFFPlatform.h"
+#include "llvm/ExecutionEngine/Orc/ObjectLinkingLayer.h"
+#include "llvm/Support/DynamicLibrary.h"
+#endif
 
 #include "llvm/Support/Error.h"
 #include "llvm/Support/FileSystem.h"
@@ -77,6 +82,35 @@ static llvm::Expected<std::unique_ptr<llvm::orc::LLJITBuilder>>
 createDefaultJITBuilder(llvm::orc::JITTargetMachineBuilder JTMB) {
   auto JITBuilder = std::make_unique<llvm::orc::LLJITBuilder>();
   JITBuilder->setJITTargetMachineBuilder(std::move(JTMB));
+#ifdef _WIN32
+  JITBuilder->setObjectLinkingLayerCreator(
+      [](llvm::orc::ExecutionSession &ES) {
+        return std::make_unique<llvm::orc::ObjectLinkingLayer>(ES);
+      });
+  JITBuilder->setPlatformSetUp([](llvm::orc::LLJIT &J) -> llvm::Error {
+    auto &ObjLinkingLayer =
+        llvm::cast<llvm::orc::ObjectLinkingLayer>(J.getObjLinkingLayer());
+    auto LoadDynLibrary = [](llvm::orc::JITDylib &JD,
+                             llvm::StringRef DLLName) -> llvm::Error {
+      std::string ErrMsg;
+      if (llvm::sys::DynamicLibrary::LoadLibraryPermanently(
+              DLLName.str().c_str(), &ErrMsg))
+        return llvm::make_error<llvm::StringError>(
+            ErrMsg, llvm::inconvertibleErrorCode());
+      return llvm::Error::success();
+    };
+    const char *OrcRtPath = std::getenv("JANK_ORC_RT_PATH");
+    if (!OrcRtPath)
+      OrcRtPath = "C:/msys64/clang64/lib/clang/23/lib/windows/liborc_rt-x86_64.a";
+    auto P = llvm::orc::COFFPlatform::Create(
+        ObjLinkingLayer, *J.getPlatformJITDylib(), OrcRtPath,
+        std::move(LoadDynLibrary));
+    if (!P)
+      return P.takeError();
+    J.getExecutionSession().setPlatform(std::move(*P));
+    return llvm::Error::success();
+  });
+#endif
   JITBuilder->setPrePlatformSetup([](llvm::orc::LLJIT &J) {
     // Try to enable debugging of JIT'd code (only works with JITLink for
     // ELF and MachO).
