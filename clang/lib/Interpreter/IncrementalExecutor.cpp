@@ -84,8 +84,9 @@ createDefaultJITBuilder(llvm::orc::JITTargetMachineBuilder JTMB) {
   JITBuilder->setJITTargetMachineBuilder(std::move(JTMB));
 #ifdef _WIN32
   JITBuilder->setObjectLinkingLayerCreator(
-      [](llvm::orc::ExecutionSession &ES) {
-        return std::make_unique<llvm::orc::ObjectLinkingLayer>(ES);
+      [](llvm::orc::ExecutionSession &ES,
+         llvm::jitlink::JITLinkMemoryManager &MemMgr) {
+        return std::make_unique<llvm::orc::ObjectLinkingLayer>(ES, MemMgr);
       });
   JITBuilder->setPlatformSetUp([](llvm::orc::LLJIT &J) -> llvm::Error {
     auto &ObjLinkingLayer =
