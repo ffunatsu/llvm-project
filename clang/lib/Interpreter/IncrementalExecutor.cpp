@@ -88,9 +88,13 @@ createDefaultJITBuilder(llvm::orc::JITTargetMachineBuilder JTMB) {
          llvm::jitlink::JITLinkMemoryManager &MemMgr) {
         return std::make_unique<llvm::orc::ObjectLinkingLayer>(ES, MemMgr);
       });
-  JITBuilder->setPlatformSetUp([](llvm::orc::LLJIT &J) -> llvm::Error {
+  JITBuilder->setPlatformSetUp(
+      [](llvm::orc::LLJIT &J) -> llvm::Expected<llvm::orc::JITDylibSP> {
     auto &ObjLinkingLayer =
         llvm::cast<llvm::orc::ObjectLinkingLayer>(J.getObjLinkingLayer());
+    auto &PlatformJD = J.getExecutionSession().createBareJITDylib("<Platform>");
+    if (auto *PSJD = J.getProcessSymbolsJITDylib())
+      PlatformJD.addToLinkOrder(*PSJD);
     auto LoadDynLibrary = [](llvm::orc::JITDylib &JD,
                              llvm::StringRef DLLName) -> llvm::Error {
       std::string ErrMsg;
@@ -104,12 +108,12 @@ createDefaultJITBuilder(llvm::orc::JITTargetMachineBuilder JTMB) {
     if (!OrcRtPath)
       OrcRtPath = "C:/msys64/clang64/lib/clang/23/lib/windows/liborc_rt-x86_64.a";
     auto P = llvm::orc::COFFPlatform::Create(
-        ObjLinkingLayer, *J.getPlatformJITDylib(), OrcRtPath,
+        ObjLinkingLayer, PlatformJD, OrcRtPath,
         std::move(LoadDynLibrary));
     if (!P)
       return P.takeError();
     J.getExecutionSession().setPlatform(std::move(*P));
-    return llvm::Error::success();
+    return &PlatformJD;
   });
 #endif
   JITBuilder->setPrePlatformSetup([](llvm::orc::LLJIT &J) {
