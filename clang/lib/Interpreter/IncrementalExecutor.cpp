@@ -93,7 +93,7 @@ createDefaultJITBuilder(llvm::orc::JITTargetMachineBuilder JTMB) {
     auto &ObjLinkingLayer =
         llvm::cast<llvm::orc::ObjectLinkingLayer>(J.getObjLinkingLayer());
     auto &PlatformJD = J.getExecutionSession().createBareJITDylib("<Platform>");
-    if (auto *PSJD = J.getProcessSymbolsJITDylib())
+    if (auto PSJD = J.getProcessSymbolsJITDylib())
       PlatformJD.addToLinkOrder(*PSJD);
     auto LoadDynLibrary = [](llvm::orc::JITDylib &JD,
                              llvm::StringRef DLLName) -> llvm::Error {
